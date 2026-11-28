@@ -1,7 +1,7 @@
 # Linux.do 帖子导出 Pro
 
 [](https://linux.do)
-[License](https://www.google.com/search?q=./LICENSE)
+[License](./LICENSE)
 
 专为 [LINUX DO](https://linux.do) 社区开发的离线帖子导出油猴脚本（支持桌面端与移动端浏览器），可将完整帖子导出为可离线阅读的 HTML、Markdown、原生 `.md` 或 JSON，并支持按块切分复制给 AI 阅读。
 
@@ -11,9 +11,9 @@
 
 安装前需先在浏览器中安装 [Tampermonkey](https://www.tampermonkey.net/) 或 [Violentmonkey](https://violentmonkey.github.io/) 扩展：
 
-- **GitHub Raw 直链安装**：[点击安装 linuxdo-export-pro.user.js](https://www.google.com/search?q=https://raw.githubusercontent.com/OdenLab/linuxdo-export-pro/main/linuxdo-export-pro.user.js)
-- **jsDelivr 加速镜像**：[点击安装（镜像）](https://www.google.com/search?q=https://cdn.jsdelivr.net/gh/OdenLab/linuxdo-export-pro%40main/linuxdo-export-pro.user.js)
-- **仓库内脚本源码**：[查看 linuxdo-export-pro.user.js](https://www.google.com/search?q=./linuxdo-export-pro.user.js)（点右上角 Raw 同样可触发安装）
+- **GitHub Raw 直链安装**：[点击安装 linuxdo-export-pro.user.js](https://raw.githubusercontent.com/OdenLab/linuxdo-export-pro/main/linuxdo-export-pro.user.js)
+- **jsDelivr 加速镜像**：[点击安装（镜像）](https://cdn.jsdelivr.net/gh/OdenLab/linuxdo-export-pro%40main/linuxdo-export-pro.user.js)
+- **仓库内脚本源码**：[查看 linuxdo-export-pro.user.js](./linuxdo-export-pro.user.js)（点右上角 Raw 同样可触发安装）
 
 脚本已配置 `@updateURL` 与 `@downloadURL`，后续版本更新会自动推送。
 
