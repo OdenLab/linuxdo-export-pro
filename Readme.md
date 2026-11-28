@@ -50,4 +50,4 @@
 
 ## 开源协议
 
-本项目基于 [MIT License](https://www.google.com/search?q=./LICENSE) 开源。
+本项目基于 [MIT License](./LICENSE) 开源。
