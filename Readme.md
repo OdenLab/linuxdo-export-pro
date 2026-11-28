@@ -34,9 +34,9 @@
 - **多格式导出**：支持离线 HTML、结构化 Markdown、Discourse 原生 `.md`、JSON，以及面向 AI 的分片复制模式。
 
 ## 效果预览
-`![经典样式](./screenshots/classic.png)`
-`![现代卡片](./screenshots/modern.png)`
-`![纸质书页](./screenshots/paper.png)`
+![经典样式](./screenshots/classic.png)
+![现代卡片](./screenshots/modern.png)
+![纸质书页](./screenshots/paper.png)
 
 ## 隐私与使用说明
 
