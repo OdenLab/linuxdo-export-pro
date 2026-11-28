@@ -12,7 +12,7 @@
 安装前需先在浏览器中安装 [Tampermonkey](https://www.tampermonkey.net/) 或 [Violentmonkey](https://violentmonkey.github.io/) 扩展：
 
 - **GitHub Raw 直链安装**：[点击安装 linuxdo-export-pro.user.js](https://raw.githubusercontent.com/OdenLab/linuxdo-export-pro/main/linuxdo-export-pro.user.js)
-- **jsDelivr 加速镜像**：[点击安装（镜像）](https://cdn.jsdelivr.net/gh/OdenLab/linuxdo-export-pro%40main/linuxdo-export-pro.user.js)
+- **jsDelivr 加速镜像**：[点击安装（镜像）](https://cdn.jsdelivr.net/gh/OdenLab/linuxdo-export-pro@main/linuxdo-export-pro.user.js)
 - **仓库内脚本源码**：[查看 linuxdo-export-pro.user.js](./linuxdo-export-pro.user.js)（点右上角 Raw 同样可触发安装）
 
 脚本已配置 `@updateURL` 与 `@downloadURL`，后续版本更新会自动推送。
