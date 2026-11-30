@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Linux.do 帖子导出 Pro
 // @namespace    https://linux.do/
-// @version      3.0.0
+// @version      3.0.1
 // @author       OdenLab
 // @license      MIT
 // @homepageURL  https://github.com/OdenLab/linuxdo-export-pro
@@ -30,7 +30,7 @@
   /* ==========================================================================
    * 0. 常量与配置
    * ======================================================================== */
-  const VERSION = '3.0.0';
+  const VERSION = '3.0.1';
   const CFG_KEY = 'ld_export_pro_v6_cfg';
   const LEGACY_V5_KEY = 'ld_export_pro_v5_cfg';
   const FAB_KEYS = { mobile: 'ld_export_pro_v6_fab_m', desktop: 'ld_export_pro_v6_fab_d' };
@@ -1787,6 +1787,7 @@
         repliedBy.get(r).push(Number(p.post_number));
       }
     }
+    for (const arr of repliedBy.values()) arr.sort((a, b) => a - b);
 
     return posts.map((p) => {
       const n = Number(p.post_number) || 0;
@@ -1905,11 +1906,13 @@
         replyChip = `<a class="cl-reply-chip${inDoc ? '' : ' missing'}" href="#post-${tn}" data-jump="${tn}" title="${inDoc ? `跳转到第 ${tn} 楼` : `第 ${tn} 楼不在本次导出范围内`}">${mini}↩ 回复 #${tn}${rName ? ' ' + escapeHtml(rName) : ''}</a>`;
       }
 
-      // Reply tree
+      // Reply tree (可展开 Discourse 风格回复面板，旧的在前)
       let repliesHtml = '';
+      let repliesPanelHtml = '';
       if ((!cfg || cfg.includeReplyTree) && repliedBy.has(n)) {
         const list = repliedBy.get(n);
-        repliesHtml = `<span class="cl-replies">${list.length} 条回复：${list.slice(0, 8).map((x) => `<a href="#post-${x}" data-jump="${x}">#${x}</a>`).join('')}${list.length > 8 ? `<span>+${list.length - 8}</span>` : ''}</span>`;
+        repliesHtml = `<button type="button" class="ld-replies-btn" data-replies-toggle="${n}" data-reply-nums="${list.join(',')}" aria-expanded="false"><span>${list.length} 个回复</span><svg class="ld-replies-chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 4 4 4-4"/></svg></button>`;
+        repliesPanelHtml = `<div class="ld-replies-panel" id="replies-of-${n}" data-parent-post="${n}" hidden></div>`;
       }
 
       const notices = [];
@@ -1938,6 +1941,7 @@
         sigHtml,
         reactionsHtml,
         repliesHtml,
+        repliesPanelHtml,
         boostsHtml,
         replyChip,
         snippet: stripHtmlToPlainText(p.cooked || '').slice(0, 72),
@@ -2063,8 +2067,168 @@
     updateScrollUi();
     if (topBtn) topBtn.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
 
-    // delegated clicks: boosts expand, spoiler toggle, bookmark, reply/solution/quote jump
+    // 可展开楼层回复面板（多楼层独立展开、旧的在前、跳到帖子 & 返回原楼层不影响面板状态）
+    const returnBar = $$('#ldReturnBar');
+    const returnGo = $$('#ldReturnGo');
+    const returnX = $$('#ldReturnX');
+    let returnTarget = null;
+    function showReturnBar(parentNo) {
+      if (!returnBar || !returnGo) return;
+      returnTarget = String(parentNo);
+      returnGo.textContent = '↩ 返回 #' + returnTarget;
+      returnBar.hidden = false;
+    }
+    if (returnGo) {
+      returnGo.addEventListener('click', () => {
+        if (returnTarget) jumpFloor(returnTarget);
+      });
+    }
+    if (returnX) {
+      returnX.addEventListener('click', () => {
+        returnTarget = null;
+        if (returnBar) returnBar.hidden = true;
+      });
+    }
+    function buildClassicReplyCard(replyNo, parentNo, isLast) {
+      const src = document.getElementById('post-' + replyNo);
+      if (!src) return null;
+      const item = document.createElement('div');
+      item.className = 'ld-reply-item';
+      item.setAttribute('data-reply-post', String(replyNo));
+
+      const avWrap = document.createElement('div');
+      avWrap.className = 'ld-reply-av';
+      const srcAvImg = src.querySelector('.avatar img');
+      if (srcAvImg) {
+        const im = document.createElement('img');
+        im.src = srcAvImg.getAttribute('src') || '';
+        im.alt = srcAvImg.getAttribute('alt') || '';
+        im.loading = 'lazy';
+        avWrap.appendChild(im);
+      } else {
+        const fb = document.createElement('span');
+        fb.className = 'ld-reply-av-fb';
+        fb.textContent = (src.getAttribute('data-user') || '?').charAt(0).toUpperCase();
+        avWrap.appendChild(fb);
+      }
+
+      const main = document.createElement('div');
+      main.className = 'ld-reply-main';
+
+      const head = document.createElement('div');
+      head.className = 'ld-reply-head';
+      const dName = src.getAttribute('data-display-name') || src.getAttribute('data-user') || '';
+      const uName = src.getAttribute('data-user') || '';
+      const uTitle = src.getAttribute('data-utitle') || '';
+      const dt = src.getAttribute('data-date') || '';
+      const nameEl = document.createElement('span');
+      nameEl.className = 'ld-reply-name';
+      nameEl.textContent = dName;
+      head.appendChild(nameEl);
+      if (uName && uName !== dName) {
+        const uEl = document.createElement('span');
+        uEl.className = 'ld-reply-uname';
+        uEl.textContent = uName;
+        head.appendChild(uEl);
+      }
+      if (uTitle) {
+        const tEl = document.createElement('span');
+        tEl.className = 'ld-reply-utitle';
+        tEl.textContent = uTitle;
+        head.appendChild(tEl);
+      }
+      const metaEl = document.createElement('span');
+      metaEl.className = 'ld-reply-meta';
+      metaEl.textContent = '#' + replyNo + (dt ? ' · ' + dt : '');
+      head.appendChild(metaEl);
+
+      const body = document.createElement('div');
+      body.className = 'ld-reply-body post-content';
+      const srcBody = src.querySelector('.post-content');
+      if (srcBody) {
+        const cloned = srcBody.cloneNode(true);
+        cloned.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+        cloned.querySelectorAll('.cl-copy-btn').forEach((el) => el.remove());
+        cloned.querySelectorAll('mark.ld-mark').forEach((m) => {
+          m.replaceWith(document.createTextNode(m.textContent || ''));
+        });
+        while (cloned.firstChild) body.appendChild(cloned.firstChild);
+      }
+
+      const acts = document.createElement('div');
+      acts.className = 'ld-reply-acts';
+      if (isLast) {
+        const colBtn = document.createElement('button');
+        colBtn.type = 'button';
+        colBtn.className = 'ld-reply-collapse';
+        colBtn.setAttribute('data-replies-close', String(parentNo));
+        colBtn.title = '收起回复';
+        colBtn.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 10 4-4 4 4"/></svg>';
+        acts.appendChild(colBtn);
+      }
+      const jmpBtn = document.createElement('button');
+      jmpBtn.type = 'button';
+      jmpBtn.className = 'ld-reply-jump';
+      jmpBtn.setAttribute('data-jump-reply', String(replyNo));
+      jmpBtn.setAttribute('data-return-to', String(parentNo));
+      const arrowPath = Number(replyNo) < Number(parentNo) ? 'M8 13V3m0 0-3.5 3.5M8 3l3.5 3.5' : 'M8 3v10m0 0-3.5-3.5M8 13l3.5-3.5';
+      jmpBtn.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + arrowPath + '"/></svg><span>跳到帖子</span>';
+      acts.appendChild(jmpBtn);
+
+      main.appendChild(head);
+      main.appendChild(body);
+      main.appendChild(acts);
+      item.appendChild(avWrap);
+      item.appendChild(main);
+      return item;
+    }
+    function setClassicRepliesOpen(parentNo, open) {
+      const panel = document.getElementById('replies-of-' + parentNo);
+      const btn = document.querySelector('[data-replies-toggle="' + parentNo + '"]');
+      if (!panel || !btn) return;
+      if (open && !panel.getAttribute('data-built')) {
+        const nums = (btn.getAttribute('data-reply-nums') || '')
+          .split(',')
+          .map((x) => parseInt(x, 10))
+          .filter((x) => x > 0)
+          .sort((a, b) => a - b);
+        const frag = document.createDocumentFragment();
+        nums.forEach((rn, idx) => {
+          const card = buildClassicReplyCard(rn, parentNo, idx === nums.length - 1);
+          if (card) frag.appendChild(card);
+        });
+        panel.appendChild(frag);
+        panel.setAttribute('data-built', '1');
+      }
+      panel.hidden = !open;
+      panel.classList.toggle('is-open', !!open);
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      btn.classList.toggle('is-open', !!open);
+    }
+
+    // delegated clicks: replies toggle/close/jump, boosts expand, spoiler toggle, bookmark, reply/solution/quote jump
     document.addEventListener('click', (e) => {
+      const repToggle = e.target.closest && e.target.closest('[data-replies-toggle]');
+      if (repToggle) {
+        const pno = repToggle.getAttribute('data-replies-toggle');
+        const isOpen = repToggle.getAttribute('aria-expanded') === 'true';
+        setClassicRepliesOpen(pno, !isOpen);
+        return;
+      }
+      const repClose = e.target.closest && e.target.closest('[data-replies-close]');
+      if (repClose) {
+        setClassicRepliesOpen(repClose.getAttribute('data-replies-close'), false);
+        return;
+      }
+      const repJump = e.target.closest && e.target.closest('[data-jump-reply]');
+      if (repJump) {
+        e.preventDefault();
+        const targetNo = repJump.getAttribute('data-jump-reply');
+        const retNo = repJump.getAttribute('data-return-to');
+        if (retNo) showReturnBar(retNo);
+        jumpFloor(targetNo);
+        return;
+      }
       const bmBtn = e.target.closest && e.target.closest('.cl-bm');
       if (bmBtn) {
         const n = bmBtn.getAttribute('data-bm');
@@ -2187,7 +2351,7 @@
     function shouldSkip(node) {
       const p = node.parentElement;
       if (!p) return false;
-      return !!p.closest('pre,code,script,style,.cl-copy-btn');
+      return !!p.closest('pre,code,script,style,.cl-copy-btn,.ld-replies-panel');
     }
     function markIn(el, query) {
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
@@ -2889,8 +3053,37 @@ mark.ld-mark.cur{
 .cl-reply-av{ width:15px; height:15px; border-radius:50%; object-fit:cover; }
 .cl-foot{ display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin-top:12px; padding-top:9px; border-top:1px dashed var(--border); }
 .cl-react{ display:inline-flex; align-items:center; gap:4px; padding:2px 9px; border-radius:999px; background:rgba(148,163,184,.12); border:1px solid var(--border); font-size:12px; color:var(--text); }
-.cl-replies{ margin-left:auto; display:flex; flex-wrap:wrap; align-items:center; gap:5px; font-size:11.5px; color:var(--muted2); }
-.cl-replies a{ padding:2px 7px; border-radius:6px; background:rgba(99,102,241,.14); color:var(--link); font-weight:700; }
+.ld-replies-btn{ display:inline-flex; align-items:center; gap:5px; padding:4px 11px; border-radius:8px; border:1px solid var(--border); background:rgba(148,163,184,.14); color:var(--muted); font-size:12px; font-weight:600; cursor:pointer; transition:background .15s,color .15s,border-color .15s; }
+.ld-replies-btn:hover, .ld-replies-btn.is-open{ background:rgba(148,163,184,.24); color:var(--text); border-color:var(--border); }
+.ld-replies-chev{ width:14px; height:14px; transition:transform .18s ease; flex-shrink:0; }
+.ld-replies-btn.is-open .ld-replies-chev{ transform:rotate(180deg); }
+.ld-replies-panel{ position:relative; margin-top:10px; padding-left:4px; }
+.ld-replies-panel::before{ content:""; position:absolute; left:21px; top:0; bottom:14px; width:1.5px; background:var(--border); }
+.ld-reply-item{ position:relative; display:flex; align-items:flex-start; gap:12px; padding:12px 0 8px; }
+.ld-reply-item + .ld-reply-item{ border-top:1px dashed var(--border); }
+.ld-reply-av{ position:relative; z-index:1; width:36px; height:36px; border-radius:50%; overflow:hidden; flex-shrink:0; border:1px solid var(--border); background:var(--card); display:grid; place-items:center; }
+.ld-reply-av img{ width:100%; height:100%; object-fit:cover; display:block; }
+.ld-reply-av-fb{ font-size:13px; font-weight:800; color:var(--text); }
+.ld-reply-main{ flex:1; min-width:0; }
+.ld-reply-head{ display:flex; flex-wrap:wrap; align-items:baseline; gap:6px; margin-bottom:5px; font-size:12.5px; }
+.ld-reply-name{ font-weight:800; color:var(--text); }
+.ld-reply-uname, .ld-reply-utitle{ color:var(--muted2); font-size:12px; }
+.ld-reply-meta{ margin-left:auto; color:var(--muted2); font-size:11px; }
+.ld-reply-body{ font-size:calc(var(--cl-fs) * 0.96); line-height:1.72; color:var(--text); }
+.ld-reply-body p:last-child{ margin-bottom:0; }
+.ld-reply-acts{ display:flex; align-items:center; gap:10px; margin-top:10px; }
+.ld-reply-collapse{ position:relative; z-index:1; width:30px; height:30px; border-radius:8px; border:1px solid var(--border); background:var(--card); color:var(--muted); display:inline-grid; place-items:center; cursor:pointer; margin-left:-44px; margin-right:6px; transition:background .15s,color .15s; }
+.ld-reply-collapse:hover{ background:rgba(148,163,184,.2); color:var(--text); }
+.ld-reply-collapse svg{ width:15px; height:15px; }
+.ld-reply-jump{ display:inline-flex; align-items:center; gap:5px; padding:4px 9px; border-radius:8px; border:0; background:transparent; color:var(--muted2); font-size:12.5px; font-weight:600; cursor:pointer; transition:background .15s,color .15s; }
+.ld-reply-jump:hover{ background:rgba(99,102,241,.14); color:var(--link); }
+.ld-reply-jump svg{ width:14px; height:14px; }
+.ld-return-bar{ position:fixed; left:50%; bottom:22px; transform:translateX(-50%); z-index:80; display:inline-flex; align-items:center; gap:4px; padding:5px 6px 5px 12px; border-radius:999px; background:var(--panel); border:1px solid var(--border); box-shadow:var(--shadow); backdrop-filter:var(--glass); }
+.ld-return-bar[hidden]{ display:none!important; }
+.ld-return-go{ border:0; background:transparent; color:var(--link); font-size:12.5px; font-weight:700; cursor:pointer; padding:3px 6px; }
+.ld-return-go:hover{ text-decoration:underline; }
+.ld-return-x{ border:0; background:transparent; color:var(--muted2); width:24px; height:24px; border-radius:50%; cursor:pointer; font-size:12px; display:inline-grid; place-items:center; }
+.ld-return-x:hover{ background:rgba(148,163,184,.2); color:var(--text); }
 .cl-boosts{ display:flex; flex-wrap:wrap; gap:6px 7px; margin-top:10px; align-items:center; }
 .cl-boost{ display:inline-flex; align-items:center; gap:6px; max-width:100%; padding:3px 10px 3px 4px; border-radius:999px; background:rgba(148,163,184,.12); border:1px solid var(--border); font-size:12px; line-height:1.35; color:var(--text); }
 .cl-boost.is-extra{ display:none; }
@@ -3120,6 +3313,9 @@ html[data-theme="light"] .post-content aside.quote > .title{
         data-has-code="${p.hasCode}"
         data-solved="${p.isSolved || '0'}"
         data-bm="0"
+        data-display-name="${escapeHtml(p.name || p.username || '')}"
+        data-utitle="${escapeHtml(p.userTitle || '')}"
+        data-date="${escapeHtml(p.dateFormatted || '')}"
         data-snippet="${escapeHtml(p.snippet || '')}">
         <div class="post-header">
           <div class="avatar">${p.avatarSrc ? `<img src="${p.avatarSrc}" data-original="${escapeHtml(p.avatarUrl || '')}" alt="${escapeHtml(p.username || '')}">` : ''}</div>
@@ -3146,6 +3342,7 @@ html[data-theme="light"] .post-content aside.quote > .title{
         </div>
         ${p.pollsHtml || ''}${p.sigHtml || ''}
         ${p.reactionsHtml || p.repliesHtml ? `<div class="cl-foot">${p.reactionsHtml || ''}${p.repliesHtml || ''}</div>` : ''}
+        ${p.repliesPanelHtml || ''}
         ${p.boostsHtml || ''}
       </div>
     `;
@@ -3160,6 +3357,7 @@ html[data-theme="light"] .post-content aside.quote > .title{
 </div>
 
 <button type="button" class="cl-top-btn" id="clTopBtn" title="回到顶部">↑</button>
+<div class="ld-return-bar" id="ldReturnBar" hidden><button type="button" class="ld-return-go" id="ldReturnGo">↩ 返回</button><button type="button" class="ld-return-x" id="ldReturnX" title="关闭">✕</button></div>
 
 <!-- Drawer -->
 <div class="drawer" id="drawer">
@@ -3852,9 +4050,38 @@ html.side-hidden .rd-side{visibility:hidden;opacity:0}
 .rd-post-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px}
 .rd-react{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;border-radius:999px;background:var(--surface-2);border:1px solid var(--line);font-size:13px}
 .rd-react b{font-size:12px;color:var(--text-2);font-variant-numeric:tabular-nums}
-.rd-replies{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-left:auto;font-size:12px;color:var(--text-3)}
-.rd-replies a{font:700 11.5px var(--mono);padding:3px 8px;border-radius:7px;background:var(--surface-2);color:var(--text-2)}
-.rd-replies a:hover{background:var(--brand-soft);color:var(--brand)}
+.ld-replies-btn{display:inline-flex;align-items:center;gap:5px;padding:5px 12px;border-radius:8px;border:1px solid var(--line);background:var(--surface-2);color:var(--text-2);font-size:12.5px;font-weight:600;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
+.ld-replies-btn:hover,.ld-replies-btn.is-open{background:var(--surface-3);color:var(--text);border-color:var(--line-2)}
+.ld-replies-chev{width:14px;height:14px;transition:transform .18s ease;flex-shrink:0}
+.ld-replies-btn.is-open .ld-replies-chev{transform:rotate(180deg)}
+.ld-replies-panel{position:relative;margin-top:10px;padding-left:4px}
+.ld-replies-panel::before{content:"";position:absolute;left:21px;top:0;bottom:14px;width:1.5px;background:var(--line)}
+.ld-reply-item{position:relative;display:flex;align-items:flex-start;gap:12px;padding:12px 0 8px}
+.ld-reply-item + .ld-reply-item{border-top:1px dashed var(--line)}
+.ld-reply-av{position:relative;z-index:1;width:36px;height:36px;border-radius:50%;overflow:hidden;flex-shrink:0;border:1px solid var(--line);background:var(--surface);display:grid;place-items:center}
+.ld-reply-av img{width:100%;height:100%;object-fit:cover;display:block}
+.ld-reply-av-fb{width:100%;height:100%;display:grid;place-items:center;font-size:13px;font-weight:800;color:#fff}
+.ld-reply-main{flex:1;min-width:0}
+.ld-reply-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:7px;margin-bottom:5px;font-size:13px}
+.ld-reply-name{font-weight:800;color:var(--text)}
+.ld-reply-uname,.ld-reply-utitle{color:var(--text-3);font-size:12.5px}
+.ld-reply-meta{margin-left:auto;color:var(--text-3);font-size:11.5px}
+.ld-reply-body{font-size:calc(var(--fs) * 0.96);line-height:var(--lh);color:var(--text);word-break:break-word;overflow-wrap:anywhere}
+.ld-reply-body>*:first-child{margin-top:0}
+.ld-reply-body>*:last-child{margin-bottom:0}
+.ld-reply-acts{display:flex;align-items:center;gap:10px;margin-top:10px}
+.ld-reply-collapse{position:relative;z-index:1;width:30px;height:30px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--text-2);display:inline-grid;place-items:center;cursor:pointer;margin-left:-44px;margin-right:6px;transition:background .15s,color .15s}
+.ld-reply-collapse:hover{background:var(--surface-2);color:var(--text)}
+.ld-reply-collapse svg{width:15px;height:15px}
+.ld-reply-jump{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:8px;border:0;background:transparent;color:var(--text-3);font-size:12.5px;font-weight:600;cursor:pointer;transition:background .15s,color .15s}
+.ld-reply-jump:hover{background:var(--brand-soft);color:var(--brand)}
+.ld-reply-jump svg{width:14px;height:14px}
+.ld-return-bar{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:120;display:inline-flex;align-items:center;gap:4px;padding:5px 7px 5px 13px;border-radius:999px;background:var(--surface);border:1px solid var(--line-2);box-shadow:var(--shadow)}
+.ld-return-bar[hidden]{display:none!important}
+.ld-return-go{border:0;background:transparent;color:var(--brand);font-size:12.5px;font-weight:700;cursor:pointer;padding:3px 6px}
+.ld-return-go:hover{text-decoration:underline}
+.ld-return-x{border:0;background:transparent;color:var(--text-3);width:24px;height:24px;border-radius:50%;cursor:pointer;font-size:12px;display:inline-grid;place-items:center}
+.ld-return-x:hover{background:var(--hover);color:var(--text)}
 .rd-sig{margin-top:14px;padding-top:10px;border-top:1px dashed var(--line);font-size:12.5px;color:var(--text-3)}
 .rd-sig img{max-height:80px}
 .rd-notice{margin-bottom:10px;padding:8px 12px;border-radius:10px;font-size:13px;background:var(--danger-soft);color:var(--danger)}
@@ -4228,6 +4455,7 @@ span.rd-av-inline{display:none}
         repliedBy.get(r).push(Number(e.post.post_number));
       }
     }
+    for (const arr of repliedBy.values()) arr.sort((a, b) => a - b);
 
     const userCounts = new Map();
     const solved = [];
@@ -4301,12 +4529,11 @@ span.rd-av-inline{display:none}
           else if (likes) reactionsHtml = `<span class="rd-react">❤️<b>${likes}</b></span>`;
         }
         let repliesHtml = '';
+        let repliesPanelHtml = '';
         if (cfg.includeReplyTree && repliedBy.has(n)) {
           const list = repliedBy.get(n);
-          repliesHtml = `<span class="rd-replies">${list.length} 条回复：${list
-            .slice(0, 8)
-            .map((x) => `<a href="#post-${x}" data-jump="${x}">#${x}</a>`)
-            .join('')}${list.length > 8 ? `<span>+${list.length - 8}</span>` : ''}</span>`;
+          repliesHtml = `<button type="button" class="ld-replies-btn" data-replies-toggle="${n}" data-reply-nums="${list.join(',')}" aria-expanded="false"><span>${list.length} 个回复</span><svg class="ld-replies-chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 4 4 4-4"/></svg></button>`;
+          repliesPanelHtml = `<div class="ld-replies-panel" id="replies-of-${n}" data-parent-post="${n}" hidden></div>`;
         }
         let pollsHtml = '';
         if (cfg.includePolls && Array.isArray(p.polls)) {
@@ -4351,14 +4578,14 @@ span.rd-av-inline{display:none}
         const isFirst = !firstPostDone;
         firstPostDone = true;
 
-        return `<article class="rd-item rd-post${isOp ? ' is-op' : ''}${isSolved ? ' is-solved' : ''}${isWhisper ? ' is-whisper' : ''}${isDeleted ? ' is-deleted' : ''}${isFirst && n === 1 ? ' is-first' : ''}" id="post-${n}" data-post="${n}" data-user="${escapeHtml(uname.toLowerCase())}" data-op="${isOp ? 1 : 0}" data-img="${hasImg ? 1 : 0}" data-code="${hasCode ? 1 : 0}" data-solved="${isSolved ? 1 : 0}" data-likes="${likes}">
+        return `<article class="rd-item rd-post${isOp ? ' is-op' : ''}${isSolved ? ' is-solved' : ''}${isWhisper ? ' is-whisper' : ''}${isDeleted ? ' is-deleted' : ''}${isFirst && n === 1 ? ' is-first' : ''}" id="post-${n}" data-post="${n}" data-user="${escapeHtml(uname.toLowerCase())}" data-op="${isOp ? 1 : 0}" data-img="${hasImg ? 1 : 0}" data-code="${hasCode ? 1 : 0}" data-solved="${isSolved ? 1 : 0}" data-likes="${likes}" data-uname="${escapeHtml(uname)}" data-display-name="${escapeHtml(p.name || uname)}" data-utitle="${escapeHtml(p.user_title || '')}" data-date="${escapeHtml(formatDateTime(p.created_at))}">
 <div class="rd-post-side">${avatarTag(avatarSrc, uname, 'rd-avatar')}</div>
 <div class="rd-post-main">
 <header class="rd-post-head"><div class="rd-names">${avatarTag(avatarSrc, uname, 'rd-av-inline')}<span class="rd-name">${escapeHtml(p.name || uname)}</span>${p.name && p.name !== uname ? `<span class="rd-user">@${escapeHtml(uname)}</span>` : ''}${badges.join('')}</div>
 <div class="rd-post-meta">${replyChip}<time datetime="${escapeHtml(p.created_at || '')}" title="${escapeHtml(p.created_at ? new Date(p.created_at).toLocaleString('zh-CN') : '')}">${escapeHtml(formatDateTime(p.created_at))}</time>${edited}<a class="rd-floor" href="#post-${n}" data-jump="${n}">#${n}</a><button class="rd-bm" type="button" data-bm="${n}" title="书签">☆</button></div></header>
 ${notices.length ? `<div class="rd-notice">${notices.map(escapeHtml).join(' · ')}</div>` : ''}
 <div class="rd-body cooked">${html}</div>
-${pollsHtml}${sigHtml}${foot}${boostsHtml}
+${pollsHtml}${sigHtml}${foot}${repliesPanelHtml}${boostsHtml}
 </div>
 </article>`;
       })
@@ -4474,6 +4701,7 @@ ${pollsHtml}${sigHtml}${foot}${boostsHtml}
   <button class="rd-lb-nav rd-lb-next" id="rdLbNext" type="button">›</button>
 </div>
 <div class="rd-toast" id="rdToast"></div>
+<div class="ld-return-bar" id="ldReturnBar" hidden><button type="button" class="ld-return-go" id="ldReturnGo">↩ 返回</button><button type="button" class="ld-return-x" id="ldReturnX" title="关闭">✕</button></div>
 <script>(${readerMain.toString()})(${bootJson});</script>
 </body>
 </html>`;
@@ -4912,9 +5140,161 @@ ${pollsHtml}${sigHtml}${foot}${boostsHtml}
       else fallback();
     }
 
+    /* ---------- 可展开楼层回复面板（多楼层独立展开、旧的在前、跳到帖子 & 返回原楼层不影响面板） ---------- */
+    var returnBar = $('ldReturnBar');
+    var returnGo = $('ldReturnGo');
+    var returnX = $('ldReturnX');
+    var returnTarget = null;
+    function showReturnBar(parentNo) {
+      if (!returnBar || !returnGo) return;
+      returnTarget = String(parentNo);
+      returnGo.textContent = '↩ 返回 #' + returnTarget;
+      returnBar.hidden = false;
+    }
+    if (returnGo) {
+      returnGo.onclick = function () {
+        if (returnTarget) jumpTo(returnTarget);
+      };
+    }
+    if (returnX) {
+      returnX.onclick = function () {
+        returnTarget = null;
+        if (returnBar) returnBar.hidden = true;
+      };
+    }
+    function buildReaderReplyCard(replyNo, parentNo, isLast) {
+      var src = $('post-' + replyNo);
+      if (!src) return null;
+      var item = d.createElement('div');
+      item.className = 'ld-reply-item';
+      item.setAttribute('data-reply-post', String(replyNo));
+
+      var avWrap = d.createElement('div');
+      avWrap.className = 'ld-reply-av';
+      var srcAv = src.querySelector('.rd-post-side img, .rd-post-side .rd-av-fb');
+      if (srcAv) {
+        var clonedAv = srcAv.cloneNode(true);
+        if (clonedAv.tagName === 'SPAN') clonedAv.className = 'ld-reply-av-fb';
+        avWrap.appendChild(clonedAv);
+      }
+
+      var main = d.createElement('div');
+      main.className = 'ld-reply-main';
+
+      var head = d.createElement('div');
+      head.className = 'ld-reply-head';
+      var dName = src.getAttribute('data-display-name') || src.getAttribute('data-uname') || '';
+      var uName = src.getAttribute('data-uname') || '';
+      var uTitle = src.getAttribute('data-utitle') || '';
+      var dt = src.getAttribute('data-date') || '';
+      var nameEl = d.createElement('span');
+      nameEl.className = 'ld-reply-name';
+      nameEl.textContent = dName;
+      head.appendChild(nameEl);
+      if (uName && uName !== dName) {
+        var uEl = d.createElement('span');
+        uEl.className = 'ld-reply-uname';
+        uEl.textContent = uName;
+        head.appendChild(uEl);
+      }
+      if (uTitle) {
+        var tEl = d.createElement('span');
+        tEl.className = 'ld-reply-utitle';
+        tEl.textContent = uTitle;
+        head.appendChild(tEl);
+      }
+      var metaEl = d.createElement('span');
+      metaEl.className = 'ld-reply-meta';
+      metaEl.textContent = '#' + replyNo + (dt ? ' · ' + dt : '');
+      head.appendChild(metaEl);
+
+      var body = d.createElement('div');
+      body.className = 'ld-reply-body rd-body cooked';
+      var srcBody = src.querySelector('.rd-body');
+      if (srcBody) {
+        var cloned = srcBody.cloneNode(true);
+        qsa('[id]', cloned).forEach(function (el) { el.removeAttribute('id'); });
+        qsa('mark.rd-hl', cloned).forEach(function (m) {
+          m.parentNode.replaceChild(d.createTextNode(m.textContent || ''), m);
+        });
+        while (cloned.firstChild) body.appendChild(cloned.firstChild);
+      }
+
+      var acts = d.createElement('div');
+      acts.className = 'ld-reply-acts';
+      if (isLast) {
+        var colBtn = d.createElement('button');
+        colBtn.type = 'button';
+        colBtn.className = 'ld-reply-collapse';
+        colBtn.setAttribute('data-replies-close', String(parentNo));
+        colBtn.title = '收起回复';
+        colBtn.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 10 4-4 4 4"/></svg>';
+        acts.appendChild(colBtn);
+      }
+      var jmpBtn = d.createElement('button');
+      jmpBtn.type = 'button';
+      jmpBtn.className = 'ld-reply-jump';
+      jmpBtn.setAttribute('data-jump-reply', String(replyNo));
+      jmpBtn.setAttribute('data-return-to', String(parentNo));
+      var arrowPath = Number(replyNo) < Number(parentNo) ? 'M8 13V3m0 0-3.5 3.5M8 3l3.5 3.5' : 'M8 3v10m0 0-3.5-3.5M8 13l3.5-3.5';
+      jmpBtn.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + arrowPath + '"/></svg><span>跳到帖子</span>';
+      acts.appendChild(jmpBtn);
+
+      main.appendChild(head);
+      main.appendChild(body);
+      main.appendChild(acts);
+      item.appendChild(avWrap);
+      item.appendChild(main);
+      return item;
+    }
+    function setReaderRepliesOpen(parentNo, open) {
+      var panel = $('replies-of-' + parentNo);
+      var btn = d.querySelector('[data-replies-toggle="' + parentNo + '"]');
+      if (!panel || !btn) return;
+      if (open && !panel.getAttribute('data-built')) {
+        var nums = (btn.getAttribute('data-reply-nums') || '')
+          .split(',')
+          .map(function (x) { return parseInt(x, 10); })
+          .filter(function (x) { return x > 0; })
+          .sort(function (a, b) { return a - b; });
+        var frag = d.createDocumentFragment();
+        nums.forEach(function (rn, idx) {
+          var card = buildReaderReplyCard(rn, parentNo, idx === nums.length - 1);
+          if (card) frag.appendChild(card);
+        });
+        panel.appendChild(frag);
+        panel.setAttribute('data-built', '1');
+      }
+      panel.hidden = !open;
+      panel.classList.toggle('is-open', !!open);
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      btn.classList.toggle('is-open', !!open);
+    }
+
     /* ---------- 全局点击委托 ---------- */
     d.addEventListener('click', function (e) {
       var t = e.target;
+      var repToggle = t.closest && t.closest('[data-replies-toggle]');
+      if (repToggle) {
+        var pno = repToggle.getAttribute('data-replies-toggle');
+        var isOpen = repToggle.getAttribute('aria-expanded') === 'true';
+        setReaderRepliesOpen(pno, !isOpen);
+        return;
+      }
+      var repClose = t.closest && t.closest('[data-replies-close]');
+      if (repClose) {
+        setReaderRepliesOpen(repClose.getAttribute('data-replies-close'), false);
+        return;
+      }
+      var repJump = t.closest && t.closest('[data-jump-reply]');
+      if (repJump) {
+        e.preventDefault();
+        var targetNo = repJump.getAttribute('data-jump-reply');
+        var retNo = repJump.getAttribute('data-return-to');
+        if (retNo) showReturnBar(retNo);
+        jumpTo(targetNo);
+        return;
+      }
       if (setBox.classList.contains('open') && !t.closest('#rdSettings') && !t.closest('#rdSetBtn')) setBox.classList.remove('open');
       var setBtn = t.closest('[data-set]');
       if (setBtn) {
